@@ -193,7 +193,15 @@ async def referral(c: CallbackQuery):
 
 async def udid_screen(c: CallbackQuery, state: FSMContext):
     await state.clear()
-    await show(c, "📱 <b>UDID устройства</b>\n\n👇 Выберите действие:",
+    await show(c, "📱 <b>UDID устройства</b>\n\n"
+                  "Чтобы получить UDID своего iPhone:\n"
+                  "1. Откройте Яндекс на iPhone.\n"
+                  "2. Нажмите кнопку ниже «Как узнать UDID».\n"
+                  "3. На сайте нажмите «Tap to find UDID».\n"
+                  "4. Разрешите загрузку профиля.\n"
+                  "5. Откройте «Настройки» → «Профиль загружен».\n"
+                  "6. Проверьте профиль и установите его, только если доверяете источнику.\n"
+                  "7. Скопируйте полученный UDID и вернитесь в бот.",
                InlineKeyboardMarkup(inline_keyboard=[
                    [InlineKeyboardButton(text="❓ Как узнать UDID", callback_data="udid_help")],
                    [InlineKeyboardButton(text="📤 Отправить UDID", callback_data="udid_send")],
