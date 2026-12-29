@@ -79,8 +79,8 @@ async def start(m: Message):
     add_user(m.from_user.id, ref)
     await m.answer_photo(FSInputFile(START_PHOTO), caption=welcome(m.from_user.first_name), reply_markup=kb_home())
 
-async def home(c: CallbackQuery, s: FSMContext):
-    await s.clear()
+async def home(c: CallbackQuery, state: FSMContext):
+    await state.clear()
     await show(c, welcome(c.from_user.first_name), kb_home())
     await c.answer()
 
@@ -93,7 +93,7 @@ async def catalog(c: CallbackQuery):
     await show(c, f"🔥 <b>Выберите тариф</b>\n\n{plans}", InlineKeyboardMarkup(inline_keyboard=rows))
     await c.answer()
 
-async def buy(c: CallbackQuery, s: FSMContext):
+async def buy(c: CallbackQuery, state: FSMContext):
     key = c.data.split(":",1)[1]
     if key not in PRODUCTS:
         await c.answer("Тариф не найден", show_alert=True); return
@@ -101,7 +101,7 @@ async def buy(c: CallbackQuery, s: FSMContext):
     cur = DB.execute("INSERT INTO orders(user_id,product_key,amount,created_at) VALUES(?,?,?,?)",
                      (c.from_user.id,key,price,stamp()))
     order_id = cur.lastrowid; DB.commit()
-    await s.update_data(order_id=order_id); await s.set_state(Proof.waiting)
+    await state.update_data(order_id=order_id); await state.set_state(Proof.waiting)
     await show(c,
         f"🧾 <b>Заказ №{order_id}</b>\n{icon} Тариф: <b>{name}</b>\n🛡 Гарантия: <b>{warranty}</b>\n💳 К оплате: <b>{price} ₽</b>\n\n"
         f"Реквизиты/инструкция:\n<code>{PAYMENT_DETAILS}</code>\n\n"
@@ -111,15 +111,15 @@ async def buy(c: CallbackQuery, s: FSMContext):
         ]))
     await c.answer()
 
-async def cancel(c: CallbackQuery, s: FSMContext):
+async def cancel(c: CallbackQuery, state: FSMContext):
     oid = int(c.data.split(":")[1])
     DB.execute("UPDATE orders SET status='cancelled' WHERE id=? AND user_id=? AND status='awaiting_proof'", (oid,c.from_user.id))
-    DB.commit(); await s.clear()
+    DB.commit(); await state.clear()
     await show(c, "Заказ отменён.", kb_home()); await c.answer()
 
-async def proof(m: Message, s: FSMContext, bot: Bot):
-    oid = (await s.get_data()).get("order_id")
-    if not oid: await s.clear(); return
+async def proof(m: Message, state: FSMContext, bot: Bot):
+    oid = (await state.get_data()).get("order_id")
+    if not oid: await state.clear(); return
     if m.photo: fid, typ = m.photo[-1].file_id, "photo"
     elif m.document: fid, typ = m.document.file_id, "document"
     else:
@@ -136,7 +136,7 @@ async def proof(m: Message, s: FSMContext, bot: Bot):
     if typ == "photo": await bot.send_photo(ADMIN_ID,fid,caption=caption,reply_markup=buttons)
     else: await bot.send_document(ADMIN_ID,fid,caption=caption,reply_markup=buttons)
     await m.answer("✅ Чек отправлен администратору. Заказ ожидает проверки.")
-    await s.clear()
+    await state.clear()
 
 async def decision(c: CallbackQuery, bot: Bot):
     if c.from_user.id != ADMIN_ID:
