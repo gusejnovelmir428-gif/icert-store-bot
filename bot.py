@@ -19,6 +19,7 @@ DB.row_factory = sqlite3.Row
 START_PHOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start.jpg")
 ACCOUNT_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "account.jpg")
 REFERRAL_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "referral.jpg")
+UDID_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "udid.jpg")
 
 # Тарифы: ключ -> (название, цена в ₽, срок гарантии, значок).
 PRODUCTS = {
@@ -205,7 +206,7 @@ async def referral(c: CallbackQuery):
 
 async def udid_screen(c: CallbackQuery, state: FSMContext):
     await state.clear()
-    await show(c, "📱 <b>UDID устройства</b>\n\n"
+    await show_photo(c, UDID_PHOTO, "📱 <b>UDID устройства</b>\n\n"
                   "Чтобы получить UDID своего iPhone:\n"
                   "1. Нажмите кнопку ниже «Как узнать UDID».\n"
                   "2. На сайте нажмите «Tap to find UDID».\n"
