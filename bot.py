@@ -15,10 +15,10 @@ SUPPORT = os.getenv("SUPPORT_USERNAME", "@your_support")
 DB = sqlite3.connect(os.getenv("DB_PATH", "/data/icert_store.sqlite3"))
 DB.row_factory = sqlite3.Row
 
-# Тарифы: ключ -> (название, цена в ₽, срок гарантии).
+# Тарифы: ключ -> (название, цена в ₽, срок гарантии, значок).
 PRODUCTS = {
-    "standard": ("Стандарт", 450, "1 месяц"),
-    "premium": ("Премиум", 1200, "1 год"),
+    "standard": ("Стандарт", 450, "месяц", "⚡️"),
+    "premium": ("Премиум", 1200, "год", "🏆"),
 }
 
 DB.executescript("""
@@ -66,25 +66,25 @@ async def home(c: CallbackQuery, s: FSMContext):
     await c.answer()
 
 async def catalog(c: CallbackQuery):
-    rows = [[InlineKeyboardButton(text=f"{price} ₽ — гарантия {warranty}", callback_data=f"buy:{key}")]
-            for key,(_,price,warranty) in PRODUCTS.items()]
-    plans = "\n\n".join(f"<b>{name}</b>\nЦена: {price} ₽\nГарантия: {warranty}"
-                        for name,price,warranty in PRODUCTS.values())
-    rows.append([InlineKeyboardButton(text="⬅️ Главное меню", callback_data="home")])
-    await c.message.edit_text(f"🛍 <b>Каталог</b>\n\n{plans}\n\nВыберите тариф:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    rows = [[InlineKeyboardButton(text=f"{icon} {price} ₽ · {warranty}", callback_data=f"buy:{key}")]
+            for key,(_,price,warranty,icon) in PRODUCTS.items()]
+    rows.append([InlineKeyboardButton(text="🏠 Меню", callback_data="home")])
+    plans = "\n".join(f"{icon} {price} ₽ — гарантия <b>{warranty}</b>"
+                      for _,price,warranty,icon in PRODUCTS.values())
+    await c.message.edit_text(f"🔥 <b>Выберите тариф</b>\n\n{plans}", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
     await c.answer()
 
 async def buy(c: CallbackQuery, s: FSMContext):
     key = c.data.split(":",1)[1]
     if key not in PRODUCTS:
         await c.answer("Тариф не найден", show_alert=True); return
-    name, price, warranty = PRODUCTS[key]
+    name, price, warranty, icon = PRODUCTS[key]
     cur = DB.execute("INSERT INTO orders(user_id,product_key,amount,created_at) VALUES(?,?,?,?)",
                      (c.from_user.id,key,price,stamp()))
     order_id = cur.lastrowid; DB.commit()
     await s.update_data(order_id=order_id); await s.set_state(Proof.waiting)
     await c.message.edit_text(
-        f"🧾 <b>Заказ №{order_id}</b>\nТариф: {name}\nГарантия: {warranty}\nК оплате: <b>{price} ₽</b>\n\n"
+        f"🧾 <b>Заказ №{order_id}</b>\n{icon} Тариф: <b>{name}</b>\n🛡 Гарантия: <b>{warranty}</b>\n💳 К оплате: <b>{price} ₽</b>\n\n"
         f"Реквизиты/инструкция:\n<code>{PAYMENT_DETAILS}</code>\n\n"
         "После оплаты отправьте фото или файл чека. Не присылайте CVV, PIN или пароли.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
