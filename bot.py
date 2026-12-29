@@ -1,4 +1,4 @@
-import asyncio, os, sqlite3
+import asyncio, html, os, sqlite3
 from datetime import datetime, timezone
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
@@ -39,11 +39,20 @@ class Proof(StatesGroup):
 def stamp(): return datetime.now(timezone.utc).isoformat()
 def kb_home():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🛍 Купить", callback_data="catalog")],
-        [InlineKeyboardButton(text="👤 Мой кабинет", callback_data="account"),
+        [InlineKeyboardButton(text="🔥 Выбрать тариф", callback_data="catalog")],
+        [InlineKeyboardButton(text="👤 Кабинет", callback_data="account"),
          InlineKeyboardButton(text="🎁 Пригласить друга", callback_data="ref")],
         [InlineKeyboardButton(text="💬 Поддержка", url="https://t.me/" + SUPPORT.lstrip("@"))]
     ])
+
+def welcome(first_name):
+    min_price = min(price for _,price,_,_ in PRODUCTS.values())
+    return (f"👋 Привет, <b>{html.escape(first_name)}</b>!\n"
+            "✨ Добро пожаловать в <b>iCert Store</b>\n\n"
+            f"⚡️ Тарифы от <b>{min_price} ₽</b>\n"
+            "🛡 Гарантия от <b>месяца</b> до <b>года</b>\n"
+            "🎁 <b>100 ₽</b> за друга после его первого заказа\n\n"
+            "👇 Выберите раздел:")
 
 def add_user(uid, ref=None):
     if DB.execute("SELECT 1 FROM users WHERE user_id=?", (uid,)).fetchone(): return
@@ -58,11 +67,11 @@ async def start(m: Message):
         try: ref = int(args[1][4:])
         except ValueError: pass
     add_user(m.from_user.id, ref)
-    await m.answer("✨ <b>Добро пожаловать в iCert Store!</b>\nВыберите раздел:", reply_markup=kb_home())
+    await m.answer(welcome(m.from_user.first_name), reply_markup=kb_home())
 
 async def home(c: CallbackQuery, s: FSMContext):
     await s.clear()
-    await c.message.edit_text("✨ <b>iCert Store</b>\nВыберите раздел:", reply_markup=kb_home())
+    await c.message.edit_text(welcome(c.from_user.first_name), reply_markup=kb_home())
     await c.answer()
 
 async def catalog(c: CallbackQuery):
