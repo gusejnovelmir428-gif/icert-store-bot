@@ -66,10 +66,10 @@ async def home(c: CallbackQuery, s: FSMContext):
     await c.answer()
 
 async def catalog(c: CallbackQuery):
-    rows = [[InlineKeyboardButton(text=f"{name} — {price} ₽", callback_data=f"buy:{key}")]
-            for key,(name,price,_) in PRODUCTS.items()]
-    plans = "\n".join(f"• <b>{name}</b> — {price} ₽, гарантия {warranty}"
-                      for name,price,warranty in PRODUCTS.values())
+    rows = [[InlineKeyboardButton(text=f"{price} ₽ — гарантия {warranty}", callback_data=f"buy:{key}")]
+            for key,(_,price,warranty) in PRODUCTS.items()]
+    plans = "\n\n".join(f"<b>{name}</b>\nЦена: {price} ₽\nГарантия: {warranty}"
+                        for name,price,warranty in PRODUCTS.values())
     rows.append([InlineKeyboardButton(text="⬅️ Главное меню", callback_data="home")])
     await c.message.edit_text(f"🛍 <b>Каталог</b>\n\n{plans}\n\nВыберите тариф:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
     await c.answer()
