@@ -1,0 +1,188 @@
+import asyncio, os, sqlite3
+from datetime import datetime, timezone
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import CommandStart, Command
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.context import FSMContext
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+
+TOKEN = os.environ["BOT_TOKEN"]
+ADMIN_ID = int(os.environ["ADMIN_ID"])
+PAYMENT_DETAILS = os.getenv("PAYMENT_DETAILS", "Добавьте реквизиты оплаты в настройках")
+SUPPORT = os.getenv("SUPPORT_USERNAME", "@your_support")
+DB = sqlite3.connect(os.getenv("DB_PATH", "/data/icert_store.sqlite3"))
+DB.row_factory = sqlite3.Row
+
+# Замените демонстрационные позиции на товары/услуги, которые вы вправе продавать.
+PRODUCTS = {
+    "p1": ("Товар 1 — измените название", 500),
+    "p2": ("Товар 2 — измените название", 900),
+}
+
+DB.executescript("""
+CREATE TABLE IF NOT EXISTS users(
+ user_id INTEGER PRIMARY KEY, referrer_id INTEGER, balance INTEGER DEFAULT 0,
+ created_at TEXT, referral_bonus_paid INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS orders(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, product_key TEXT,
+ amount INTEGER, status TEXT DEFAULT 'awaiting_proof', proof TEXT, created_at TEXT
+);
+""")
+DB.commit()
+
+class Proof(StatesGroup):
+    waiting = State()
+
+def stamp(): return datetime.now(timezone.utc).isoformat()
+def kb_home():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🛍 Купить", callback_data="catalog")],
+        [InlineKeyboardButton(text="👤 Мой кабинет", callback_data="account"),
+         InlineKeyboardButton(text="🎁 Пригласить друга", callback_data="ref")],
+        [InlineKeyboardButton(text="💬 Поддержка", url="https://t.me/" + SUPPORT.lstrip("@"))]
+    ])
+
+def add_user(uid, ref=None):
+    if DB.execute("SELECT 1 FROM users WHERE user_id=?", (uid,)).fetchone(): return
+    if ref == uid: ref = None
+    DB.execute("INSERT INTO users(user_id,referrer_id,created_at) VALUES(?,?,?)", (uid,ref,stamp()))
+    DB.commit()
+
+async def start(m: Message):
+    ref = None
+    args = (m.text or "").split(maxsplit=1)
+    if len(args) == 2 and args[1].startswith("ref_"):
+        try: ref = int(args[1][4:])
+        except ValueError: pass
+    add_user(m.from_user.id, ref)
+    await m.answer("✨ <b>Добро пожаловать в iCert Store!</b>\nВыберите раздел:", reply_markup=kb_home())
+
+async def home(c: CallbackQuery, s: FSMContext):
+    await s.clear()
+    await c.message.edit_text("✨ <b>iCert Store</b>\nВыберите раздел:", reply_markup=kb_home())
+    await c.answer()
+
+async def catalog(c: CallbackQuery):
+    rows = [[InlineKeyboardButton(text=f"{name} — {price} ₽", callback_data=f"buy:{key}")]
+            for key,(name,price) in PRODUCTS.items()]
+    rows.append([InlineKeyboardButton(text="⬅️ Главное меню", callback_data="home")])
+    await c.message.edit_text("🛍 <b>Каталог</b>\nВыберите товар:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await c.answer()
+
+async def buy(c: CallbackQuery, s: FSMContext):
+    key = c.data.split(":",1)[1]
+    if key not in PRODUCTS:
+        await c.answer("Товар не найден", show_alert=True); return
+    name, price = PRODUCTS[key]
+    cur = DB.execute("INSERT INTO orders(user_id,product_key,amount,created_at) VALUES(?,?,?,?)",
+                     (c.from_user.id,key,price,stamp()))
+    order_id = cur.lastrowid; DB.commit()
+    await s.update_data(order_id=order_id); await s.set_state(Proof.waiting)
+    await c.message.edit_text(
+        f"🧾 <b>Заказ №{order_id}</b>\n{name}\nК оплате: <b>{price} ₽</b>\n\n"
+        f"Реквизиты/инструкция:\n<code>{PAYMENT_DETAILS}</code>\n\n"
+        "После оплаты отправьте фото или файл чека. Не присылайте CVV, PIN или пароли.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Отменить заказ", callback_data=f"cancel:{order_id}")]
+        ]))
+    await c.answer()
+
+async def cancel(c: CallbackQuery, s: FSMContext):
+    oid = int(c.data.split(":")[1])
+    DB.execute("UPDATE orders SET status='cancelled' WHERE id=? AND user_id=? AND status='awaiting_proof'", (oid,c.from_user.id))
+    DB.commit(); await s.clear()
+    await c.message.edit_text("Заказ отменён.", reply_markup=kb_home()); await c.answer()
+
+async def proof(m: Message, s: FSMContext, bot: Bot):
+    oid = (await s.get_data()).get("order_id")
+    if not oid: await s.clear(); return
+    if m.photo: fid, typ = m.photo[-1].file_id, "photo"
+    elif m.document: fid, typ = m.document.file_id, "document"
+    else:
+        await m.answer("Отправьте фото или файл подтверждения оплаты."); return
+    DB.execute("UPDATE orders SET proof=?,status='pending_review' WHERE id=? AND user_id=?", (fid,oid,m.from_user.id))
+    DB.commit()
+    caption = (f"🔔 <b>Заказ №{oid}: проверка оплаты</b>\n"
+               f"Покупатель: {m.from_user.full_name}\nID: <code>{m.from_user.id}</code>\n"
+               "Сверьте поступление средств в банковском приложении.")
+    buttons = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Подтвердить",callback_data=f"approve:{oid}"),
+        InlineKeyboardButton(text="❌ Отклонить",callback_data=f"reject:{oid}")
+    ]])
+    if typ == "photo": await bot.send_photo(ADMIN_ID,fid,caption=caption,reply_markup=buttons)
+    else: await bot.send_document(ADMIN_ID,fid,caption=caption,reply_markup=buttons)
+    await m.answer("✅ Чек отправлен администратору. Заказ ожидает проверки.")
+    await s.clear()
+
+async def decision(c: CallbackQuery, bot: Bot):
+    if c.from_user.id != ADMIN_ID:
+        await c.answer("Нет доступа",show_alert=True); return
+    action, raw = c.data.split(":"); oid = int(raw)
+    order = DB.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
+    if not order or order["status"] != "pending_review":
+        await c.answer("Заказ уже обработан",show_alert=True); return
+    if action == "approve":
+        DB.execute("UPDATE orders SET status='paid' WHERE id=?", (oid,))
+        referred = DB.execute("SELECT referrer_id,referral_bonus_paid FROM users WHERE user_id=?", (order["user_id"],)).fetchone()
+        if referred and referred["referrer_id"] and not referred["referral_bonus_paid"]:
+            DB.execute("UPDATE users SET balance=balance+100 WHERE user_id=?", (referred["referrer_id"],))
+            DB.execute("UPDATE users SET referral_bonus_paid=1 WHERE user_id=?", (order["user_id"],))
+            try: await bot.send_message(referred["referrer_id"], "🎉 Друг оплатил первый заказ. Вам начислено 100 ₽!")
+            except Exception: pass
+        DB.commit()
+        await bot.send_message(order["user_id"], f"✅ Оплата заказа №{oid} подтверждена.")
+        suffix = "\n\nСтатус: ОПЛАЧЕНО"
+    else:
+        DB.execute("UPDATE orders SET status='rejected' WHERE id=?", (oid,)); DB.commit()
+        await bot.send_message(order["user_id"], f"❌ Чек заказа №{oid} не принят. Обратитесь в поддержку {SUPPORT}.")
+        suffix = "\n\nСтатус: ОТКЛОНЕНО"
+    await c.message.edit_caption((c.message.caption or "")+suffix); await c.answer("Готово")
+
+async def account(c: CallbackQuery):
+    add_user(c.from_user.id)
+    row = DB.execute("SELECT balance FROM users WHERE user_id=?", (c.from_user.id,)).fetchone()
+    count = DB.execute("SELECT COUNT(*) n FROM orders WHERE user_id=?", (c.from_user.id,)).fetchone()["n"]
+    await c.message.edit_text(f"👤 <b>Мой кабинет</b>\nID: <code>{c.from_user.id}</code>\n"
+                              f"Реферальный баланс: <b>{row['balance']} ₽</b>\nЗаказов: {count}\n"
+                              "Для вывода средств обратитесь в поддержку.",
+                              reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                                  [InlineKeyboardButton(text="⬅️ Главное меню",callback_data="home")]]))
+    await c.answer()
+
+async def referral(c: CallbackQuery):
+    me = await c.bot.get_me()
+    link = f"https://t.me/{me.username}?start=ref_{c.from_user.id}"
+    await c.message.edit_text("🎁 <b>Реферальная программа</b>\n"
+                              "Получайте 100 ₽ за каждого приглашённого друга после его первого подтверждённого заказа.\n\n"
+                              f"Ваша ссылка:\n<code>{link}</code>",
+                              reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                                  [InlineKeyboardButton(text="⬅️ Главное меню",callback_data="home")]]))
+    await c.answer()
+
+async def admin(m: Message):
+    if m.from_user.id != ADMIN_ID: return
+    users = DB.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+    pending = DB.execute("SELECT COUNT(*) n FROM orders WHERE status='pending_review'").fetchone()["n"]
+    paid = DB.execute("SELECT COUNT(*) n FROM orders WHERE status='paid'").fetchone()["n"]
+    await m.answer(f"📊 <b>Админ-статистика</b>\nПользователей: {users}\nНа проверке: {pending}\nОплачено: {paid}")
+
+async def main():
+    bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    dp = Dispatcher()
+    dp.message.register(start, CommandStart())
+    dp.message.register(admin, Command("admin"))
+    dp.message.register(proof, Proof.waiting)
+    dp.callback_query.register(home, F.data=="home")
+    dp.callback_query.register(catalog, F.data=="catalog")
+    dp.callback_query.register(account, F.data=="account")
+    dp.callback_query.register(referral, F.data=="ref")
+    dp.callback_query.register(buy, F.data.startswith("buy:"))
+    dp.callback_query.register(cancel, F.data.startswith("cancel:"))
+    dp.callback_query.register(decision, F.data.startswith("approve:") | F.data.startswith("reject:"))
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
