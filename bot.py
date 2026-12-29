@@ -202,11 +202,7 @@ async def udid_screen(c: CallbackQuery, state: FSMContext):
 
 async def udid_help(c: CallbackQuery, state: FSMContext):
     await state.clear()
-    await show(c, "❓ <b>Как узнать UDID</b>\n\n"
-                  "1. Подключите iPhone или iPad к компьютеру кабелем.\n"
-                  "2. Откройте его в Finder (Mac) или в «Устройствах Apple» / iTunes (Windows).\n"
-                  "3. Нажимайте на строку под названием устройства (в iTunes на серийный номер), пока не появится UDID.\n"
-                  "4. Скопируйте его.",
+    await show(c, "❓ <b>Как узнать UDID</b>\n\nhttps://udid.tech/",
                InlineKeyboardMarkup(inline_keyboard=[
                    [InlineKeyboardButton(text="📤 Отправить UDID", callback_data="udid_send")],
                    [InlineKeyboardButton(text="⬅️ Назад", callback_data="udid")]]))
