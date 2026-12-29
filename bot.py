@@ -192,16 +192,31 @@ async def referral(c: CallbackQuery):
     await c.answer()
 
 async def udid_screen(c: CallbackQuery, state: FSMContext):
-    await state.set_state(Udid.waiting)
-    await show(c, "📱 <b>UDID устройства</b>\n\n"
-                  "Как узнать через компьютер:\n"
-                  "1. Подключите iPhone или iPad кабелем.\n"
+    await state.clear()
+    await show(c, "📱 <b>UDID устройства</b>\n\n👇 Выберите действие:",
+               InlineKeyboardMarkup(inline_keyboard=[
+                   [InlineKeyboardButton(text="❓ Как узнать UDID", callback_data="udid_help")],
+                   [InlineKeyboardButton(text="📤 Отправить UDID", callback_data="udid_send")],
+                   [InlineKeyboardButton(text="🏠 Меню", callback_data="home")]]))
+    await c.answer()
+
+async def udid_help(c: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await show(c, "❓ <b>Как узнать UDID</b>\n\n"
+                  "1. Подключите iPhone или iPad к компьютеру кабелем.\n"
                   "2. Откройте его в Finder (Mac) или в «Устройствах Apple» / iTunes (Windows).\n"
                   "3. Нажимайте на строку под названием устройства (в iTunes на серийный номер), пока не появится UDID.\n"
-                  "4. Скопируйте его.\n\n"
-                  "👇 Отправьте UDID сообщением в этот чат.",
+                  "4. Скопируйте его.",
                InlineKeyboardMarkup(inline_keyboard=[
-                   [InlineKeyboardButton(text="🏠 Меню", callback_data="home")]]))
+                   [InlineKeyboardButton(text="📤 Отправить UDID", callback_data="udid_send")],
+                   [InlineKeyboardButton(text="⬅️ Назад", callback_data="udid")]]))
+    await c.answer()
+
+async def udid_send(c: CallbackQuery, state: FSMContext):
+    await state.set_state(Udid.waiting)
+    await show(c, "📤 <b>Отправить UDID</b>\n\nПришлите UDID сообщением в этот чат.",
+               InlineKeyboardMarkup(inline_keyboard=[
+                   [InlineKeyboardButton(text="⬅️ Назад", callback_data="udid")]]))
     await c.answer()
 
 async def udid_received(m: Message, state: FSMContext, bot: Bot):
@@ -229,6 +244,8 @@ async def main():
     dp.message.register(proof, Proof.waiting)
     dp.message.register(udid_received, Udid.waiting)
     dp.callback_query.register(udid_screen, F.data=="udid")
+    dp.callback_query.register(udid_help, F.data=="udid_help")
+    dp.callback_query.register(udid_send, F.data=="udid_send")
     dp.callback_query.register(home, F.data=="home")
     dp.callback_query.register(catalog, F.data=="catalog")
     dp.callback_query.register(account, F.data=="account")
