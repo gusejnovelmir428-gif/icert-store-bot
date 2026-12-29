@@ -17,7 +17,7 @@ DB = sqlite3.connect(os.getenv("DB_PATH", "/data/icert_store.sqlite3"))
 DB.row_factory = sqlite3.Row
 
 START_PHOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start.jpg")
-ACCOUNT_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "account.jpg")
+ACCOUNT_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "account.webp")
 
 # Тарифы: ключ -> (название, цена в ₽, срок гарантии, значок).
 PRODUCTS = {
@@ -180,13 +180,15 @@ async def account(c: CallbackQuery):
             "Для вывода средств обратитесь в поддержку.")
     back = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⬅️ Главное меню",callback_data="home")]])
-    # Текстовое сообщение нельзя превратить в фото: меню убираем, кабинет присылаем с баннером.
+    # Стикер Telegram показывает маленьким квадратом, фото растянул бы на всю ширину.
+    # Старое меню убираем: кабинет приходит новыми сообщениями.
     if c.message.photo:
         await c.message.edit_reply_markup(reply_markup=None)
     else:
         try: await c.message.delete()
         except TelegramBadRequest: await c.message.edit_reply_markup(reply_markup=None)  # старше 48 часов
-    await c.message.answer_photo(FSInputFile(ACCOUNT_PHOTO), caption=text, reply_markup=back)
+    await c.message.answer_sticker(FSInputFile(ACCOUNT_PHOTO))
+    await c.message.answer(text, reply_markup=back)
     await c.answer()
 
 async def referral(c: CallbackQuery):
