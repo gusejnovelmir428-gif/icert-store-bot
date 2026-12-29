@@ -18,6 +18,7 @@ DB.row_factory = sqlite3.Row
 
 START_PHOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start.jpg")
 ACCOUNT_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "account.jpg")
+REFERRAL_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "referral.jpg")
 
 # Тарифы: ключ -> (название, цена в ₽, срок гарантии, значок).
 PRODUCTS = {
@@ -72,6 +73,15 @@ async def show(c: CallbackQuery, text, reply_markup):
         await c.message.answer(text, reply_markup=reply_markup)
     else:
         await c.message.edit_text(text, reply_markup=reply_markup)
+
+async def show_photo(c: CallbackQuery, photo, caption, reply_markup):
+    # Текстовое сообщение нельзя превратить в фото: меню убираем, раздел присылаем с баннером.
+    if c.message.photo:
+        await c.message.edit_reply_markup(reply_markup=None)
+    else:
+        try: await c.message.delete()
+        except TelegramBadRequest: await c.message.edit_reply_markup(reply_markup=None)  # старше 48 часов
+    await c.message.answer_photo(FSInputFile(photo), caption=caption, reply_markup=reply_markup)
 
 def add_user(uid, ref=None):
     if DB.execute("SELECT 1 FROM users WHERE user_id=?", (uid,)).fetchone(): return
@@ -180,19 +190,13 @@ async def account(c: CallbackQuery):
             "Для вывода средств обратитесь в поддержку.")
     back = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⬅️ Главное меню",callback_data="home")]])
-    # Текстовое сообщение нельзя превратить в фото: меню убираем, кабинет присылаем с баннером.
-    if c.message.photo:
-        await c.message.edit_reply_markup(reply_markup=None)
-    else:
-        try: await c.message.delete()
-        except TelegramBadRequest: await c.message.edit_reply_markup(reply_markup=None)  # старше 48 часов
-    await c.message.answer_photo(FSInputFile(ACCOUNT_PHOTO), caption=text, reply_markup=back)
+    await show_photo(c, ACCOUNT_PHOTO, text, back)
     await c.answer()
 
 async def referral(c: CallbackQuery):
     me = await c.bot.get_me()
     link = f"https://t.me/{me.username}?start=ref_{c.from_user.id}"
-    await show(c, "🎁 <b>Реферальная программа</b>\n"
+    await show_photo(c, REFERRAL_PHOTO, "🎁 <b>Реферальная программа</b>\n"
                               "Получайте 100 ₽ за каждого приглашённого друга после его первого подтверждённого заказа.\n\n"
                               f"Ваша ссылка:\n<code>{link}</code>",
                               InlineKeyboardMarkup(inline_keyboard=[
