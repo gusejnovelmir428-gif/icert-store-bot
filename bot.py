@@ -1,8 +1,8 @@
 import asyncio, html, os, sqlite3
 from datetime import datetime, timezone
 from aiogram import Bot, Dispatcher, F
-from aiogram.filters import CommandStart, Command
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile
+from aiogram.filters import CommandStart
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile, BotCommand
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.client.default import DefaultBotProperties
@@ -183,18 +183,10 @@ async def referral(c: CallbackQuery):
                                   [InlineKeyboardButton(text="⬅️ Главное меню",callback_data="home")]]))
     await c.answer()
 
-async def admin(m: Message):
-    if m.from_user.id != ADMIN_ID: return
-    users = DB.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
-    pending = DB.execute("SELECT COUNT(*) n FROM orders WHERE status='pending_review'").fetchone()["n"]
-    paid = DB.execute("SELECT COUNT(*) n FROM orders WHERE status='paid'").fetchone()["n"]
-    await m.answer(f"📊 <b>Админ-статистика</b>\nПользователей: {users}\nНа проверке: {pending}\nОплачено: {paid}")
-
 async def main():
     bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
     dp.message.register(start, CommandStart())
-    dp.message.register(admin, Command("admin"))
     dp.message.register(proof, Proof.waiting)
     dp.callback_query.register(home, F.data=="home")
     dp.callback_query.register(catalog, F.data=="catalog")
@@ -203,6 +195,8 @@ async def main():
     dp.callback_query.register(buy, F.data.startswith("buy:"))
     dp.callback_query.register(cancel, F.data.startswith("cancel:"))
     dp.callback_query.register(decision, F.data.startswith("approve:") | F.data.startswith("reject:"))
+    # Заменяет список команд в меню Telegram, включая заданный через BotFather.
+    await bot.set_my_commands([BotCommand(command="start", description="Запустить бота")])
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
