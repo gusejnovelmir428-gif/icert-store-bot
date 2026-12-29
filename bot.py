@@ -1,4 +1,4 @@
-import asyncio, html, os, sqlite3
+import asyncio, html, os, re, sqlite3
 from datetime import datetime, timezone
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
@@ -39,12 +39,19 @@ DB.commit()
 class Proof(StatesGroup):
     waiting = State()
 
+class Udid(StatesGroup):
+    waiting = State()
+
+# Новые устройства: 8-16 hex-символов через дефис, старые: 40 hex-символов.
+UDID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{16}|[0-9a-fA-F]{40}")
+
 def stamp(): return datetime.now(timezone.utc).isoformat()
 def kb_home():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🔥 Выбрать тариф", callback_data="catalog")],
         [InlineKeyboardButton(text="👤 Кабинет", callback_data="account"),
          InlineKeyboardButton(text="🎁 Пригласить друга", callback_data="ref")],
+        [InlineKeyboardButton(text="📱 UDID устройства", callback_data="udid")],
         [InlineKeyboardButton(text="💬 Поддержка", url="https://t.me/" + SUPPORT.lstrip("@"))]
     ])
 
@@ -184,6 +191,29 @@ async def referral(c: CallbackQuery):
                                   [InlineKeyboardButton(text="⬅️ Главное меню",callback_data="home")]]))
     await c.answer()
 
+async def udid_screen(c: CallbackQuery, state: FSMContext):
+    await state.set_state(Udid.waiting)
+    await show(c, "📱 <b>UDID устройства</b>\n\n"
+                  "Как узнать через компьютер:\n"
+                  "1. Подключите iPhone или iPad кабелем.\n"
+                  "2. Откройте его в Finder (Mac) или в «Устройствах Apple» / iTunes (Windows).\n"
+                  "3. Нажимайте на строку под названием устройства (в iTunes на серийный номер), пока не появится UDID.\n"
+                  "4. Скопируйте его.\n\n"
+                  "👇 Отправьте UDID сообщением в этот чат.",
+               InlineKeyboardMarkup(inline_keyboard=[
+                   [InlineKeyboardButton(text="🏠 Меню", callback_data="home")]]))
+    await c.answer()
+
+async def udid_received(m: Message, state: FSMContext, bot: Bot):
+    udid = (m.text or "").strip()
+    if not UDID_RE.fullmatch(udid):
+        await m.answer("Это не похоже на UDID. Пример: <code>00008030-001A2D2E3C38802E</code>")
+        return
+    await bot.send_message(ADMIN_ID, f"📱 <b>Новый UDID</b>\nПокупатель: {html.escape(m.from_user.full_name)}\n"
+                                     f"ID: <code>{m.from_user.id}</code>\nUDID: <code>{udid}</code>")
+    await state.clear()
+    await m.answer("✅ UDID отправлен администратору.", reply_markup=kb_home())
+
 async def admin(m: Message):
     if m.from_user.id != ADMIN_ID: return
     users = DB.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
@@ -197,6 +227,8 @@ async def main():
     dp.message.register(start, CommandStart())
     dp.message.register(admin, Command("admin"))
     dp.message.register(proof, Proof.waiting)
+    dp.message.register(udid_received, Udid.waiting)
+    dp.callback_query.register(udid_screen, F.data=="udid")
     dp.callback_query.register(home, F.data=="home")
     dp.callback_query.register(catalog, F.data=="catalog")
     dp.callback_query.register(account, F.data=="account")
