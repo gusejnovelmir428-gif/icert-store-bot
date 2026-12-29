@@ -15,10 +15,10 @@ SUPPORT = os.getenv("SUPPORT_USERNAME", "@your_support")
 DB = sqlite3.connect(os.getenv("DB_PATH", "/data/icert_store.sqlite3"))
 DB.row_factory = sqlite3.Row
 
-# Замените демонстрационные позиции на товары/услуги, которые вы вправе продавать.
+# Тарифы: ключ -> (название, цена в ₽, срок гарантии).
 PRODUCTS = {
-    "p1": ("Товар 1 — измените название", 500),
-    "p2": ("Товар 2 — измените название", 900),
+    "standard": ("Стандарт", 450, "1 месяц"),
+    "premium": ("Премиум", 1200, "1 год"),
 }
 
 DB.executescript("""
@@ -67,22 +67,24 @@ async def home(c: CallbackQuery, s: FSMContext):
 
 async def catalog(c: CallbackQuery):
     rows = [[InlineKeyboardButton(text=f"{name} — {price} ₽", callback_data=f"buy:{key}")]
-            for key,(name,price) in PRODUCTS.items()]
+            for key,(name,price,_) in PRODUCTS.items()]
+    plans = "\n".join(f"• <b>{name}</b> — {price} ₽, гарантия {warranty}"
+                      for name,price,warranty in PRODUCTS.values())
     rows.append([InlineKeyboardButton(text="⬅️ Главное меню", callback_data="home")])
-    await c.message.edit_text("🛍 <b>Каталог</b>\nВыберите товар:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await c.message.edit_text(f"🛍 <b>Каталог</b>\n\n{plans}\n\nВыберите тариф:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
     await c.answer()
 
 async def buy(c: CallbackQuery, s: FSMContext):
     key = c.data.split(":",1)[1]
     if key not in PRODUCTS:
-        await c.answer("Товар не найден", show_alert=True); return
-    name, price = PRODUCTS[key]
+        await c.answer("Тариф не найден", show_alert=True); return
+    name, price, warranty = PRODUCTS[key]
     cur = DB.execute("INSERT INTO orders(user_id,product_key,amount,created_at) VALUES(?,?,?,?)",
                      (c.from_user.id,key,price,stamp()))
     order_id = cur.lastrowid; DB.commit()
     await s.update_data(order_id=order_id); await s.set_state(Proof.waiting)
     await c.message.edit_text(
-        f"🧾 <b>Заказ №{order_id}</b>\n{name}\nК оплате: <b>{price} ₽</b>\n\n"
+        f"🧾 <b>Заказ №{order_id}</b>\nТариф: {name}\nГарантия: {warranty}\nК оплате: <b>{price} ₽</b>\n\n"
         f"Реквизиты/инструкция:\n<code>{PAYMENT_DETAILS}</code>\n\n"
         "После оплаты отправьте фото или файл чека. Не присылайте CVV, PIN или пароли.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
