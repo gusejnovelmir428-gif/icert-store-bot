@@ -2,7 +2,7 @@ import asyncio, html, os, sqlite3
 from datetime import datetime, timezone
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.client.default import DefaultBotProperties
@@ -14,6 +14,8 @@ PAYMENT_DETAILS = os.getenv("PAYMENT_DETAILS", "Добавьте реквизи�
 SUPPORT = os.getenv("SUPPORT_USERNAME", "@your_support")
 DB = sqlite3.connect(os.getenv("DB_PATH", "/data/icert_store.sqlite3"))
 DB.row_factory = sqlite3.Row
+
+START_PHOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start.jpg")
 
 # Тарифы: ключ -> (название, цена в ₽, срок гарантии, значок).
 PRODUCTS = {
@@ -54,6 +56,14 @@ def welcome(first_name):
             "🎁 <b>100 ₽</b> за друга после его первого заказа\n\n"
             "👇 Выберите раздел:")
 
+async def show(c: CallbackQuery, text, reply_markup):
+    # Сообщение с фото нельзя превратить в текстовое: фото остаётся в чате, раздел приходит ниже.
+    if c.message.photo:
+        await c.message.edit_reply_markup(reply_markup=None)
+        await c.message.answer(text, reply_markup=reply_markup)
+    else:
+        await c.message.edit_text(text, reply_markup=reply_markup)
+
 def add_user(uid, ref=None):
     if DB.execute("SELECT 1 FROM users WHERE user_id=?", (uid,)).fetchone(): return
     if ref == uid: ref = None
@@ -67,11 +77,11 @@ async def start(m: Message):
         try: ref = int(args[1][4:])
         except ValueError: pass
     add_user(m.from_user.id, ref)
-    await m.answer(welcome(m.from_user.first_name), reply_markup=kb_home())
+    await m.answer_photo(FSInputFile(START_PHOTO), caption=welcome(m.from_user.first_name), reply_markup=kb_home())
 
 async def home(c: CallbackQuery, s: FSMContext):
     await s.clear()
-    await c.message.edit_text(welcome(c.from_user.first_name), reply_markup=kb_home())
+    await show(c, welcome(c.from_user.first_name), kb_home())
     await c.answer()
 
 async def catalog(c: CallbackQuery):
@@ -80,7 +90,7 @@ async def catalog(c: CallbackQuery):
     rows.append([InlineKeyboardButton(text="🏠 Меню", callback_data="home")])
     plans = "\n".join(f"{icon} {price} ₽ — гарантия <b>{warranty}</b>"
                       for _,price,warranty,icon in PRODUCTS.values())
-    await c.message.edit_text(f"🔥 <b>Выберите тариф</b>\n\n{plans}", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await show(c, f"🔥 <b>Выберите тариф</b>\n\n{plans}", InlineKeyboardMarkup(inline_keyboard=rows))
     await c.answer()
 
 async def buy(c: CallbackQuery, s: FSMContext):
@@ -92,11 +102,11 @@ async def buy(c: CallbackQuery, s: FSMContext):
                      (c.from_user.id,key,price,stamp()))
     order_id = cur.lastrowid; DB.commit()
     await s.update_data(order_id=order_id); await s.set_state(Proof.waiting)
-    await c.message.edit_text(
+    await show(c,
         f"🧾 <b>Заказ №{order_id}</b>\n{icon} Тариф: <b>{name}</b>\n🛡 Гарантия: <b>{warranty}</b>\n💳 К оплате: <b>{price} ₽</b>\n\n"
         f"Реквизиты/инструкция:\n<code>{PAYMENT_DETAILS}</code>\n\n"
         "После оплаты отправьте фото или файл чека. Не присылайте CVV, PIN или пароли.",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="Отменить заказ", callback_data=f"cancel:{order_id}")]
         ]))
     await c.answer()
@@ -105,7 +115,7 @@ async def cancel(c: CallbackQuery, s: FSMContext):
     oid = int(c.data.split(":")[1])
     DB.execute("UPDATE orders SET status='cancelled' WHERE id=? AND user_id=? AND status='awaiting_proof'", (oid,c.from_user.id))
     DB.commit(); await s.clear()
-    await c.message.edit_text("Заказ отменён.", reply_markup=kb_home()); await c.answer()
+    await show(c, "Заказ отменён.", kb_home()); await c.answer()
 
 async def proof(m: Message, s: FSMContext, bot: Bot):
     oid = (await s.get_data()).get("order_id")
@@ -156,20 +166,20 @@ async def account(c: CallbackQuery):
     add_user(c.from_user.id)
     row = DB.execute("SELECT balance FROM users WHERE user_id=?", (c.from_user.id,)).fetchone()
     count = DB.execute("SELECT COUNT(*) n FROM orders WHERE user_id=?", (c.from_user.id,)).fetchone()["n"]
-    await c.message.edit_text(f"👤 <b>Мой кабинет</b>\nID: <code>{c.from_user.id}</code>\n"
+    await show(c, f"👤 <b>Мой кабинет</b>\nID: <code>{c.from_user.id}</code>\n"
                               f"Реферальный баланс: <b>{row['balance']} ₽</b>\nЗаказов: {count}\n"
                               "Для вывода средств обратитесь в поддержку.",
-                              reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                              InlineKeyboardMarkup(inline_keyboard=[
                                   [InlineKeyboardButton(text="⬅️ Главное меню",callback_data="home")]]))
     await c.answer()
 
 async def referral(c: CallbackQuery):
     me = await c.bot.get_me()
     link = f"https://t.me/{me.username}?start=ref_{c.from_user.id}"
-    await c.message.edit_text("🎁 <b>Реферальная программа</b>\n"
+    await show(c, "🎁 <b>Реферальная программа</b>\n"
                               "Получайте 100 ₽ за каждого приглашённого друга после его первого подтверждённого заказа.\n\n"
                               f"Ваша ссылка:\n<code>{link}</code>",
-                              reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                              InlineKeyboardMarkup(inline_keyboard=[
                                   [InlineKeyboardButton(text="⬅️ Главное меню",callback_data="home")]]))
     await c.answer()
 
