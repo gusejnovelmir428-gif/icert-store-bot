@@ -20,6 +20,7 @@ START_PHOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start.jp
 ACCOUNT_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "account.jpg")
 REFERRAL_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "referral.jpg")
 UDID_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "udid.jpg")
+CATALOG_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "catalog.jpg")
 
 # Тарифы: ключ -> (название, цена в ₽, срок гарантии, значок).
 PRODUCTS = {
@@ -110,7 +111,7 @@ async def catalog(c: CallbackQuery):
     rows.append([InlineKeyboardButton(text="🏠 Меню", callback_data="home")])
     plans = "\n".join(f"{icon} {price} ₽ — гарантия <b>{warranty}</b>"
                       for _,price,warranty,icon in PRODUCTS.values())
-    await show(c, f"🔥 <b>Выберите тариф</b>\n\n{plans}", InlineKeyboardMarkup(inline_keyboard=rows))
+    await show_photo(c, CATALOG_PHOTO, f"🔥 <b>Выберите тариф</b>\n\n{plans}", InlineKeyboardMarkup(inline_keyboard=rows))
     await c.answer()
 
 async def buy(c: CallbackQuery, state: FSMContext):
