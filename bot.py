@@ -20,6 +20,7 @@ START_PHOTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start.jp
 ACCOUNT_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "account.jpg")
 REFERRAL_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "referral.jpg")
 UDID_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "udid.jpg")
+TARIFF_PHOTO = os.path.join(os.path.dirname(START_PHOTO), "tariffs.png")
 
 # Тарифы: ключ -> (название, цена в ₽, срок гарантии, значок).
 PRODUCTS = {
@@ -122,9 +123,9 @@ async def buy(c: CallbackQuery, state: FSMContext):
                      (c.from_user.id,key,price,stamp()))
     order_id = cur.lastrowid; DB.commit()
     await state.update_data(order_id=order_id); await state.set_state(Proof.waiting)
-    await show(c,
+    await show_photo(c, TARIFF_PHOTO,
         f"🧾 <b>Заказ №{order_id}</b>\n{icon} Тариф: <b>{name}</b>\n🛡 Гарантия: <b>{warranty}</b>\n💳 К оплате: <b>{price} ₽</b>\n\n"
-        f"Реквизиты/инструкция:\n<code>{PAYMENT_DETAILS}</code>\n\n"
+        f"Реквизиты/инструкция:\n<code>{html.escape(PAYMENT_DETAILS)}</code>\n\n"
         "После оплаты отправьте фото или файл чека. Не присылайте CVV, PIN или пароли.",
         InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="Отменить заказ", callback_data=f"cancel:{order_id}")]
